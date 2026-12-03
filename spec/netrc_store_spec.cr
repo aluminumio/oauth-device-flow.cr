@@ -83,4 +83,27 @@ describe OAuth::DeviceFlow::NetrcStore do
       mode.should eq(0o600)
     end
   end
+
+  it "stores several scopes without spaces, so other netrc parsers can read the file" do
+    mktmpdir do |tmp|
+      path = File.join(tmp, "netrc")
+      File.write(path, "machine other.com\n  login bob\n  password pw\n")
+      store = OAuth::DeviceFlow::NetrcStore.new(machine: "example.com", path: path)
+      store.save(OAuth::DeviceFlow::Token.new(access_token: "AT", expires_at: Time.utc + 1.hour, refresh_token: "RT", scope: "read write admin"))
+
+      File.read(path).should contain("account RT:")
+      File.read(path).should contain(":read,write,admin\n")
+      File.read_lines(path).reject(&.blank?).all? { |line| line.split.size == 2 }.should be_true
+      store.load.not_nil!.scope.should eq("read write admin")
+    end
+  end
+
+  it "reads scopes stored with spaces by earlier versions" do
+    mktmpdir do |tmp|
+      path = File.join(tmp, "netrc")
+      File.write(path, "machine example.com\n  login oauth\n  password AT\n  account RT:1777593600:read write\n")
+      store = OAuth::DeviceFlow::NetrcStore.new(machine: "example.com", path: path)
+      store.load.not_nil!.scope.should eq("read write")
+    end
+  end
 end

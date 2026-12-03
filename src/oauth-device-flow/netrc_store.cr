@@ -13,7 +13,9 @@ module OAuth::DeviceFlow
       parts = account.split(":", 3)
       refresh = parts[0]?.try { |s| s.empty? ? nil : s }
       expires_at = Time.unix((parts[1]? || "0").to_i64? || 0_i64)
-      scope = parts[2]?.try { |s| s.empty? ? nil : s }
+      # Scopes are stored comma-separated (see build_block); older files have
+      # them space-separated. Either way they come back space-separated.
+      scope = parts[2]?.try { |s| s.empty? ? nil : s.split(/[,\s]+/).join(" ") }
       Token.new(
         access_token: access,
         expires_at: expires_at,
@@ -75,8 +77,13 @@ module OAuth::DeviceFlow
       out
     end
 
+    # netrc tokens are separated by whitespace, so the scopes go into the
+    # account field comma-separated: with spaces, other netrc parsers read
+    # the second scope as a stray keyword (Python's netrc module then fails
+    # on the whole file, every other machine's entry included).
     private def build_block(token : Token) : String
-      account = "#{token.refresh_token || ""}:#{token.expires_at.to_unix}:#{token.scope || ""}"
+      scope = token.scope.try(&.split.join(",")) || ""
+      account = "#{token.refresh_token || ""}:#{token.expires_at.to_unix}:#{scope}"
       String.build do |io|
         io << "machine " << @machine << "\n"
         io << "  login oauth\n"
